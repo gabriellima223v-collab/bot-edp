@@ -210,7 +210,7 @@ async function tratarMensagem(m) {
 async function buscarEEnviar(jid, dados, origem, apelido) {
   await txt(jid, `🔎 Buscando ${apelido ? `*${apelido}*` : 'a conta'} no site da EDP...`);
   const r = await buscarContaEDP(dados, id => txt(jid,
-    `🔒 A EDP pede para confirmar que você não é um robô.\n\n👉 Abra o link, toque em *"Não sou um robô"* (e resolva as imagens, se aparecer):\n${linkCaptcha(id)}\n\n_Você tem 5 minutos. Depois disso eu continuo sozinho._`));
+    `🔒 O Google pediu uma confirmação no site da EDP.\n\n👉 Abra o link e resolva (toque nas imagens pedidas e em *Verificar*):\n${linkCaptcha(id)}\n\n_Você tem 5 minutos. Depois disso eu continuo sozinho._`));
   registrarHistorico(origem, dados, r);
   await mandarResultado(jid, r, dados, apelido);
   return r;

@@ -72,30 +72,55 @@ async function executar({ estado, documento, instalacao }, aoPrecisarHumano) {
     await digitar(page.locator('#InstalacaoOuUnidadeConsumidora'), inst);
     log('formulário preenchido', estado, ehCnpj ? 'CNPJ' : 'CPF', inst);
 
-    // reCAPTCHA: a pessoa marca pela tela ao vivo
-    const captcha = page.locator('iframe[src*="recaptcha"][src*="anchor"]').first();
-    if (await captcha.count()) {
-      await captcha.evaluate(e => e.scrollIntoView({ block: 'center' }));
+    // O site usa reCAPTCHA invisível: normalmente passa sozinho ao clicar em "Avançar".
+    // Só se o Google abrir o desafio de imagens é que a pessoa resolve pelo link ao vivo.
+    const srcCap = await page.locator('iframe[src*="recaptcha"][src*="anchor"]').first().getAttribute('src').catch(() => '') || '';
+    const invisivel = !srcCap || srcCap.includes('size=invisible');
+    log('recaptcha:', srcCap ? (invisivel ? 'invisível' : 'caixinha') : 'nenhum');
+
+    const pedirHumano = async () => {
+      if (idSessao) return;
       idSessao = crypto.randomBytes(16).toString('hex');
       sessoes.set(idSessao, { page, status: 'aguardando', criado: Date.now() });
       if (aoPrecisarHumano) await aoPrecisarHumano(idSessao);
-      log('aguardando a pessoa marcar o captcha', idSessao.slice(0, 6));
+      log('aguardando a pessoa resolver o desafio', idSessao.slice(0, 6));
+    };
+    const temToken = () => page.evaluate(() => [...document.querySelectorAll('[name="g-recaptcha-response"]')].some(e => (e.value || '').length > 20)).catch(() => false);
+    const desafioAberto = () => page.evaluate(() => {
+      const f = [...document.querySelectorAll('iframe[src*="recaptcha"][src*="bframe"]')].find(x => x.getBoundingClientRect().height > 100);
+      if (!f) return false;
+      let el = f; while (el) { const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') return false; el = el.parentElement; }
+      return true;
+    }).catch(() => false);
 
+    // Caixinha visível "Não sou um robô": quem marca é a pessoa
+    if (!invisivel) {
+      await page.locator('iframe[src*="recaptcha"][src*="anchor"]').first().evaluate(e => e.scrollIntoView({ block: 'center' }));
+      await pedirHumano();
       const fim = Date.now() + ESPERA_HUMANO_MS;
-      let liberado = false;
-      while (Date.now() < fim) {
-        await page.waitForTimeout(1000);
-        liberado = await page.evaluate(() => [...document.querySelectorAll('[name="g-recaptcha-response"]')].some(e => (e.value || '').length > 20)).catch(() => false);
-        if (liberado) break;
-      }
-      sessoes.get(idSessao).status = liberado ? 'ok' : 'expirou';
-      if (!liberado) throw new Error('Ninguém confirmou o "Não sou um robô" em 5 minutos.');
-      log('captcha confirmado pela pessoa');
+      while (Date.now() < fim && !(await temToken())) await page.waitForTimeout(1000);
+      if (!(await temToken())) { sessoes.get(idSessao).status = 'expirou'; throw new Error('Ninguém confirmou o "Não sou um robô" em 5 minutos.'); }
+      sessoes.get(idSessao).status = 'ok';
     }
 
+    const urlAntes = page.url();
     await page.getByRole('button', { name: /Avan[cç]ar/i }).first().click();
+
+    // Espera o resultado; se aparecer o desafio de imagens, manda o link para a pessoa
+    const fim = Date.now() + ESPERA_HUMANO_MS;
+    let estavel = 0;
+    while (Date.now() < fim) {
+      await page.waitForTimeout(1000);
+      if (await desafioAberto()) { await pedirHumano(); estavel = 0; continue; }
+      if (idSessao && sessoes.get(idSessao).status === 'aguardando') sessoes.get(idSessao).status = 'ok';
+      if (page.url() !== urlAntes) break;
+      const temResultado = await page.locator('text=/R\\$\\s*\\d|c[oó]digo de barras|n[aã]o (foi )?encontrad|inv[aá]lid/i').first().isVisible().catch(() => false);
+      if (temResultado) break;
+      if (++estavel >= 15 && !idSessao) break; // 15s sem desafio nem resultado
+    }
+    if (idSessao && sessoes.get(idSessao).status === 'aguardando') { sessoes.get(idSessao).status = 'expirou'; throw new Error('O desafio do Google não foi resolvido em 5 minutos.'); }
     await page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
-    await page.waitForTimeout(4000);
+    await page.waitForTimeout(3000);
     log('após avançar, url:', page.url());
 
     const erroCampo = (await page.locator('.field-validation-error, .validation-summary-errors, .alert-danger').allInnerTexts().catch(() => []))
@@ -131,9 +156,18 @@ async function executar({ estado, documento, instalacao }, aoPrecisarHumano) {
 
 // ---------- auxiliares ----------
 async function fecharAvisos(page) {
-  for (const nome of [/^Entendi$/i, /Aceitar/i, /Concordo/i]) {
-    const b = page.getByRole('button', { name: nome }).first();
-    if (await b.isVisible().catch(() => false)) { await b.click().catch(() => {}); await page.waitForTimeout(400); }
+  // 1º aceitar cookies, 2º "Entendi" do aviso de páginas falsas
+  for (const nome of [/Aceitar/i, /Concordo/i, /Permitir/i, /^Entendi$/i]) {
+    for (let tent = 0; tent < 3; tent++) {
+      const alvo = page.getByRole('button', { name: nome }).or(page.getByRole('link', { name: nome })).or(page.getByText(nome)).first();
+      if (await alvo.isVisible().catch(() => false)) {
+        await alvo.click().catch(() => {});
+        log('cliquei em', String(nome));
+        await page.waitForTimeout(700);
+        break;
+      }
+      await page.waitForTimeout(700);
+    }
   }
 }
 
