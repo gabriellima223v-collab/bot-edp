@@ -203,15 +203,30 @@ function htmlResultado(r){
 }
 function copiar(t){ navigator.clipboard.writeText(t).then(()=>toast('Copiado!')); }
 
+// Acompanha a busca; se a EDP pedir o "Não sou um robô", mostra a tela ao vivo aqui
+async function acompanhar(job, alvo){
+  let mostrouCaptcha = false;
+  while (true) {
+    await new Promise(r => setTimeout(r, 1500));
+    const j = await api('/api/job/' + job);
+    if (j.status === 'captcha' && !mostrouCaptcha) {
+      mostrouCaptcha = true;
+      alvo.innerHTML = `<div class="card"><h3>🔒 Confirme o "Não sou um robô"</h3><p class="sub">Toque na tela abaixo (é o site real da EDP). Depois a busca continua sozinha.</p>
+        <iframe src="/captcha/${j.captcha}" style="width:100%;max-width:420px;height:920px;border:0;margin-top:10px"></iframe></div>`;
+    }
+    if (j.status === 'pronto') { alvo.innerHTML = htmlResultado(j.resultado); return; }
+  }
+}
+
 async function buscar(){
-  const b = $('btnBuscar'); b.disabled = true; b.textContent = 'Buscando no site da EDP... (até 1 min)';
-  $('resultado').innerHTML = '';
+  const b = $('btnBuscar'); b.disabled = true; b.textContent = 'Buscando no site da EDP...';
+  $('resultado').innerHTML = '<div class="card sub">Abrindo o site da EDP e preenchendo os dados...</div>';
   try {
-    const r = await api('/api/buscar', { method:'POST', body: JSON.stringify({
+    const { job } = await api('/api/buscar', { method:'POST', body: JSON.stringify({
       estado:$('estado').value, documento:$('documento').value, instalacao:$('instalacao').value,
       enviarPara:$('enviarPara').value, salvar:$('salvar').checked, apelido:$('apelido').value
     })});
-    $('resultado').innerHTML = htmlResultado(r);
+    await acompanhar(job, $('resultado'));
   } catch(e){ $('resultado').innerHTML = `<div class="card"><span class="badge no">Erro</span> ${esc(e.message)}</div>`; }
   b.disabled = false; b.textContent = 'Buscar conta';
 }
@@ -228,7 +243,8 @@ async function buscarSalva(id, b){
   const para = prompt('Enviar no WhatsApp para (DDD + número)? Deixe vazio para só ver aqui.', '') ;
   if (para === null) return;
   b.disabled = true; b.textContent = '...';
-  try { const r = await api(`/api/contas/${id}/buscar`, { method:'POST', body: JSON.stringify({ enviarPara: para }) }); $('resultadoConta').innerHTML = htmlResultado(r); }
+  $('resultadoConta').innerHTML = '<div class="card sub">Abrindo o site da EDP...</div>';
+  try { const { job } = await api(`/api/contas/${id}/buscar`, { method:'POST', body: JSON.stringify({ enviarPara: para }) }); await acompanhar(job, $('resultadoConta')); }
   catch(e){ toast(e.message); }
   b.disabled = false; b.textContent = 'Buscar';
 }

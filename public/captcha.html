@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Confirmar - Bot EDP</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  body{background:#0f1115;color:#e8eaed;display:flex;flex-direction:column;align-items:center;padding:12px;min-height:100vh}
+  h1{font-size:17px;margin:4px 0 6px;text-align:center}
+  p{font-size:13px;color:#9aa0aa;text-align:center;margin-bottom:10px}
+  #tela{width:100%;max-width:400px;border-radius:12px;border:2px solid #00b36b;display:block;touch-action:manipulation;cursor:pointer;background:#fff}
+  .barra{display:flex;gap:8px;margin-top:10px;width:100%;max-width:400px}
+  button{flex:1;padding:12px;border:0;border-radius:10px;background:#252a34;color:#e8eaed;font-weight:600;font-size:15px}
+  #msg{margin-top:20px;font-size:18px;text-align:center;display:none}
+  #toque{position:fixed;width:26px;height:26px;border-radius:50%;background:#00b36b88;pointer-events:none;transform:translate(-50%,-50%);display:none}
+</style>
+</head>
+<body>
+  <h1>🔒 Confirme que você não é um robô</h1>
+  <p>Esta é a tela real do site da EDP. Toque em <b>"Não sou um robô"</b>. Se aparecerem imagens, toque nelas e depois em <b>Verificar</b>.</p>
+  <img id="tela" alt="Carregando a tela da EDP...">
+  <div class="barra"><button onclick="rolar(-250)">▲ Subir</button><button onclick="rolar(250)">▼ Descer</button></div>
+  <div id="msg"></div>
+  <div id="toque"></div>
+<script>
+const id = location.pathname.split('/').pop();
+const tela = document.getElementById('tela');
+let ativo = true, ocupado = false;
+
+async function atualizar(){
+  if (!ativo || ocupado) return;
+  ocupado = true;
+  try {
+    const r = await fetch(`/captcha/${id}/tela?t=${Date.now()}`, { cache: 'no-store' });
+    if (r.ok) {
+      const url = URL.createObjectURL(await r.blob());
+      const antigo = tela.src; tela.src = url;
+      if (antigo.startsWith('blob:')) URL.revokeObjectURL(antigo);
+    }
+  } catch {}
+  ocupado = false;
+}
+
+async function verStatus(){
+  try {
+    const { status } = await (await fetch(`/captcha/${id}/status`)).json();
+    if (status === 'aguardando') return;
+    ativo = false;
+    tela.style.display = 'none';
+    document.querySelector('.barra').style.display = 'none';
+    const m = document.getElementById('msg'); m.style.display = 'block';
+    m.innerHTML = status === 'ok'
+      ? '✅ <b>Pronto!</b><br><span style="font-size:14px;color:#9aa0aa">O robô continuou sozinho. Pode voltar para o WhatsApp.</span>'
+      : status === 'expirou' ? '⏰ O tempo acabou. Peça a conta de novo.'
+      : 'Esse link não vale mais. Peça a conta de novo.';
+  } catch {}
+}
+
+tela.addEventListener('click', async e => {
+  if (!ativo) return;
+  const b = tela.getBoundingClientRect();
+  const x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height;
+  const t = document.getElementById('toque');
+  t.style.left = e.clientX + 'px'; t.style.top = e.clientY + 'px'; t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 350);
+  await fetch(`/captcha/${id}/clique`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ x, y }) });
+  setTimeout(atualizar, 300);
+});
+
+async function rolar(dy){
+  await fetch(`/captcha/${id}/rolar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dy }) });
+  setTimeout(atualizar, 300);
+}
+
+atualizar(); verStatus();
+setInterval(atualizar, 800);
+setInterval(verStatus, 1500);
+</script>
+</body>
+</html>

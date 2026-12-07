@@ -6,7 +6,7 @@ import path from 'path';
 import QRCode from 'qrcode';
 import pino from 'pino';
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from 'baileys';
-import { buscarContaEDP, diagnosticar } from './edp.js';
+import { buscarContaEDP, telaSessao, cliqueSessao, rolarSessao, statusSessao } from './edp.js';
 
 const PORT = process.env.PORT || 3000;
 const SENHA = process.env.PAINEL_SENHA || 'troque-essa-senha';
@@ -208,8 +208,9 @@ async function tratarMensagem(m) {
 }
 
 async function buscarEEnviar(jid, dados, origem, apelido) {
-  await txt(jid, `🔎 Buscando ${apelido ? `*${apelido}*` : 'a conta'} no site da EDP... pode levar até 1 minuto.`);
-  const r = await buscarContaEDP(dados);
+  await txt(jid, `🔎 Buscando ${apelido ? `*${apelido}*` : 'a conta'} no site da EDP...`);
+  const r = await buscarContaEDP(dados, id => txt(jid,
+    `🔒 A EDP pede para confirmar que você não é um robô.\n\n👉 Abra o link, toque em *"Não sou um robô"* (e resolva as imagens, se aparecer):\n${linkCaptcha(id)}\n\n_Você tem 5 minutos. Depois disso eu continuo sozinho._`));
   registrarHistorico(origem, dados, r);
   await mandarResultado(jid, r, dados, apelido);
   return r;
@@ -277,19 +278,40 @@ function respostaBusca(r) {
   };
 }
 
-async function buscarPeloPainel(dados, enviarPara, apelido) {
-  const r = await buscarContaEDP(dados);
-  registrarHistorico('painel', dados, r);
-  let enviado = null;
-  if (enviarPara && statusWhats === 'conectado') {
-    const jid = await jidDoNumero(enviarPara);
-    await mandarResultado(jid, r, dados, apelido);
-    enviado = enviarPara;
-  }
-  return { ...respostaBusca(r), enviado };
+const URL_PUBLICA = (process.env.RENDER_EXTERNAL_URL || process.env.URL_PUBLICA || '').replace(/\/$/, '');
+const linkCaptcha = id => `${URL_PUBLICA}/captcha/${id}`;
+
+// Buscas do painel rodam em segundo plano (pode precisar da confirmação humana)
+const jobs = new Map(); // id -> { status: 'rodando'|'captcha'|'pronto', captcha, resultado }
+function iniciarJobPainel(dados, enviarPara, apelido) {
+  const id = novoId();
+  const job = { status: 'rodando', captcha: null, resultado: null };
+  jobs.set(id, job);
+  (async () => {
+    try {
+      const r = await buscarContaEDP(dados, idCap => { job.status = 'captcha'; job.captcha = idCap; });
+      registrarHistorico('painel', dados, r);
+      let enviado = null;
+      if (enviarPara && statusWhats === 'conectado') {
+        const jid = await jidDoNumero(enviarPara);
+        await mandarResultado(jid, r, dados, apelido);
+        enviado = enviarPara;
+      }
+      job.resultado = { ...respostaBusca(r), enviado };
+    } catch (e) { job.resultado = { ok: false, erro: e.message }; }
+    job.status = 'pronto';
+    setTimeout(() => jobs.delete(id), 30 * 60 * 1000);
+  })();
+  return id;
 }
 
-app.post('/api/buscar', exigirLogin, async (req, res) => {
+app.get('/api/job/:id', exigirLogin, (req, res) => {
+  const j = jobs.get(req.params.id);
+  if (!j) return res.status(404).json({ erro: 'Busca não encontrada' });
+  res.json({ status: j.status, captcha: j.captcha, resultado: j.resultado });
+});
+
+app.post('/api/buscar', exigirLogin, (req, res) => {
   const { estado, documento, instalacao, enviarPara, salvar, apelido } = req.body || {};
   const doc = String(documento || '').replace(/\D/g, '');
   const inst = String(instalacao || '').replace(/\D/g, '');
@@ -302,20 +324,18 @@ app.post('/api/buscar', exigirLogin, async (req, res) => {
       db.contas.push({ id: novoId(), apelido: (apelido || `Inst. ${inst}`).slice(0, 30), ...dados, enviarPara: enviarPara || '', criadoEm: new Date().toISOString() });
     salvarDB(db);
   }
-  try { res.json(await buscarPeloPainel(dados, enviarPara, apelido)); }
-  catch (e) { res.status(500).json({ erro: e.message }); }
+  res.json({ job: iniciarJobPainel(dados, enviarPara, apelido) });
 });
 
 app.get('/api/contas', exigirLogin, (req, res) => {
   res.json(lerDB().contas.map(c => ({ ...c, documento: mascarar(c.documento), origem: c.donoJid ? 'WhatsApp ' + c.donoJid.split('@')[0] : 'Painel' })));
 });
 
-app.post('/api/contas/:id/buscar', exigirLogin, async (req, res) => {
+app.post('/api/contas/:id/buscar', exigirLogin, (req, res) => {
   const conta = lerDB().contas.find(c => c.id === req.params.id);
   if (!conta) return res.status(404).json({ erro: 'Conta não encontrada' });
   const enviarPara = req.body?.enviarPara ?? conta.enviarPara;
-  try { res.json(await buscarPeloPainel(conta, enviarPara, conta.apelido)); }
-  catch (e) { res.status(500).json({ erro: e.message }); }
+  res.json({ job: iniciarJobPainel(conta, enviarPara, conta.apelido) });
 });
 
 app.delete('/api/contas/:id', exigirLogin, (req, res) => {
@@ -347,8 +367,28 @@ app.delete('/api/contatos/:id', exigirLogin, (req, res) => {
 
 app.get('/api/historico', exigirLogin, (req, res) => res.json(lerDB().historico));
 
+// ---- tela ao vivo para a pessoa marcar o "Não sou um robô" ----
+const idValido = id => /^[a-f0-9]{32}$/.test(id);
+app.get('/captcha/:id', (req, res) => {
+  if (!idValido(req.params.id)) return res.status(404).send('Link inválido');
+  res.sendFile(path.join(process.cwd(), 'public', 'captcha.html'));
+});
+app.get('/captcha/:id/status', (req, res) => res.json({ status: idValido(req.params.id) ? statusSessao(req.params.id) : 'inexistente' }));
+app.get('/captcha/:id/tela', async (req, res) => {
+  const img = idValido(req.params.id) ? await telaSessao(req.params.id).catch(() => null) : null;
+  if (!img) return res.status(404).end();
+  res.set('Cache-Control', 'no-store').type('jpeg').send(img);
+});
+app.post('/captcha/:id/clique', async (req, res) => {
+  const ok = idValido(req.params.id) && await cliqueSessao(req.params.id, req.body?.x, req.body?.y).catch(() => false);
+  res.json({ ok });
+});
+app.post('/captcha/:id/rolar', async (req, res) => {
+  const ok = idValido(req.params.id) && await rolarSessao(req.params.id, req.body?.dy).catch(() => false);
+  res.json({ ok });
+});
+
 app.use(express.static(path.join(process.cwd(), 'public')));
 
 app.listen(PORT, () => console.log(`[Painel] rodando na porta ${PORT}`));
 iniciarWhats().catch(e => console.error('[WhatsApp] falha ao iniciar', e));
-if (process.env.DIAG !== '0') setTimeout(() => diagnosticar().catch(e => console.log('[DIAG] falhou', e.message)), 15000);
