@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: bot-edp
+    runtime: docker
+    plan: free
+    region: oregon
+    healthCheckPath: /ping
+    envVars:
+      - key: PAINEL_SENHA
+        sync: false
+      - key: NUMEROS_PERMITIDOS
+        sync: false

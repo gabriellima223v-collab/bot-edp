@@ -1,0 +1,20 @@
+{
+  "name": "bot-edp",
+  "version": "1.0.0",
+  "description": "Bot de WhatsApp que tira a 2a via da conta de luz da EDP (SP/ES)",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "baileys": "latest",
+    "express": "^4.21.2",
+    "pino": "^9.5.0",
+    "playwright": "1.49.1",
+    "qrcode": "^1.5.4"
+  }
+}

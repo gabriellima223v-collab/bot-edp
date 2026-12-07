@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot EDP</title>
+<style>
+  :root{--bg:#0f1115;--card:#171a21;--line:#262a33;--txt:#e8eaed;--sub:#9aa0aa;--pri:#00b36b;--err:#ff5c5c;--warn:#f5b041}
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  body{background:var(--bg);color:var(--txt);min-height:100vh}
+  button{cursor:pointer;border:0;border-radius:10px;padding:11px 16px;font-weight:600;background:var(--pri);color:#04140c}
+  button.sec{background:#252a34;color:var(--txt)} button.del{background:transparent;color:var(--err);padding:6px}
+  button:disabled{opacity:.5;cursor:wait}
+  input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:#0c0e12;color:var(--txt);font-size:15px}
+  label{display:block;font-size:13px;color:var(--sub);margin:12px 0 6px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+  h2{font-size:20px;margin-bottom:14px} h3{font-size:15px;margin-bottom:8px}
+  .sub{color:var(--sub);font-size:13px}
+  /* login */
+  #login{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}
+  #login .card{width:100%;max-width:340px;text-align:center}
+  /* layout */
+  #app{display:none}
+  #lateral{position:fixed;top:0;left:0;bottom:0;width:230px;background:#12151b;border-right:1px solid var(--line);padding:14px 10px;transition:transform .25s,width .25s;z-index:20;display:flex;flex-direction:column}
+  #lateral.recolhido{width:64px}
+  #lateral .topo{display:flex;align-items:center;gap:10px;padding:6px 8px 18px}
+  #lateral .logo{font-weight:800;font-size:17px;white-space:nowrap}
+  #lateral.recolhido .logo,#lateral.recolhido .rot{display:none}
+  .aba{display:flex;align-items:center;gap:12px;padding:12px;border-radius:10px;color:var(--sub);cursor:pointer;white-space:nowrap;margin-bottom:4px}
+  .aba:hover{background:#1c2029} .aba.ativa{background:#1d2a24;color:var(--pri)}
+  .aba .ic{width:24px;text-align:center;font-size:18px}
+  #btnMenu{background:transparent;color:var(--txt);font-size:20px;padding:4px 8px}
+  #conteudo{margin-left:230px;padding:22px;transition:margin .25s;max-width:900px}
+  #lateral.recolhido + #conteudo{margin-left:64px}
+  #topoMobile{display:none}
+  .sec-tela{display:none}.sec-tela.ativa{display:block}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .linha{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .badge{display:inline-block;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:700}
+  .ok{background:#123326;color:var(--pri)} .no{background:#3a1717;color:var(--err)} .wait{background:#3a2e12;color:var(--warn)}
+  .copiar{font-family:monospace;font-size:13px;background:#0c0e12;border:1px solid var(--line);border-radius:8px;padding:10px;word-break:break-all;margin:6px 0}
+  table{width:100%;border-collapse:collapse;font-size:14px} td,th{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left} th{color:var(--sub);font-weight:500}
+  #qr img{width:260px;max-width:100%;background:#fff;padding:10px;border-radius:12px;margin:12px 0}
+  .res img{max-width:100%;border-radius:10px;border:1px solid var(--line);margin-top:10px}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#252a34;padding:12px 18px;border-radius:10px;display:none;z-index:50}
+  @media(max-width:760px){
+    #lateral{transform:translateX(-100%);width:230px}
+    #lateral.aberto{transform:none}
+    #lateral.recolhido{width:230px}
+    #lateral.recolhido .logo,#lateral.recolhido .rot{display:inline}
+    #conteudo,#lateral.recolhido + #conteudo{margin-left:0;padding:16px}
+    #topoMobile{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+    .grid2{grid-template-columns:1fr}
+    #fundo.aberto{display:block}
+  }
+  #fundo{display:none;position:fixed;inset:0;background:#0008;z-index:15}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="card">
+    <h2>⚡ Bot EDP</h2>
+    <p class="sub">Entre com a senha do painel</p>
+    <input id="senha" type="password" placeholder="Senha" style="margin:16px 0">
+    <button onclick="entrar()" style="width:100%">Entrar</button>
+    <p id="erroLogin" style="color:var(--err);margin-top:10px;font-size:14px"></p>
+  </div>
+</div>
+
+<div id="app">
+  <div id="fundo" onclick="fecharMobile()"></div>
+  <nav id="lateral">
+    <div class="topo"><button id="btnMenu" onclick="alternarMenu()">☰</button><span class="logo">⚡ Bot EDP</span></div>
+    <div class="aba ativa" data-tela="buscar"><span class="ic">🔎</span><span class="rot">Buscar conta</span></div>
+    <div class="aba" data-tela="contas"><span class="ic">📁</span><span class="rot">Contas salvas</span></div>
+    <div class="aba" data-tela="historico"><span class="ic">🕘</span><span class="rot">Histórico</span></div>
+    <div class="aba" data-tela="whats"><span class="ic">💬</span><span class="rot">WhatsApp</span></div>
+    <div style="flex:1"></div>
+    <div class="aba" onclick="sair()"><span class="ic">🚪</span><span class="rot">Sair</span></div>
+  </nav>
+
+  <main id="conteudo">
+    <div id="topoMobile"><button class="sec" onclick="abrirMobile()">☰</button><b>⚡ Bot EDP</b></div>
+
+    <!-- BUSCAR -->
+    <section class="sec-tela ativa" id="tela-buscar">
+      <h2>Buscar conta EDP</h2>
+      <div class="card">
+        <div class="grid2">
+          <div><label>Estado</label><select id="estado"><option value="SP">São Paulo</option><option value="ES">Espírito Santo</option></select></div>
+          <div><label>CPF ou CNPJ do titular</label><input id="documento" inputmode="numeric" placeholder="Só números"></div>
+          <div><label>Número da instalação</label><input id="instalacao" inputmode="numeric" placeholder="Fica no alto da conta"></div>
+          <div><label>Enviar no WhatsApp (opcional)</label><input id="enviarPara" inputmode="numeric" placeholder="DDD + número"></div>
+        </div>
+        <div class="linha" style="margin-top:14px">
+          <label class="linha" style="margin:0;color:var(--txt)"><input type="checkbox" id="salvar" style="width:auto"> Salvar como</label>
+          <input id="apelido" placeholder="Apelido (ex: Casa)" style="max-width:220px">
+        </div>
+        <button id="btnBuscar" onclick="buscar()" style="margin-top:16px;width:100%">Buscar conta</button>
+      </div>
+      <div id="resultado"></div>
+    </section>
+
+    <!-- CONTAS -->
+    <section class="sec-tela" id="tela-contas">
+      <h2>Contas salvas</h2>
+      <div class="card"><div id="listaContas" class="sub">Carregando...</div></div>
+      <div id="resultadoConta"></div>
+    </section>
+
+    <!-- HISTÓRICO -->
+    <section class="sec-tela" id="tela-historico">
+      <h2>Histórico</h2>
+      <div class="card" style="overflow-x:auto"><div id="listaHist" class="sub">Carregando...</div></div>
+    </section>
+
+    <!-- WHATSAPP -->
+    <section class="sec-tela" id="tela-whats">
+      <h2>WhatsApp do bot</h2>
+      <div class="card">
+        <div class="linha"><span>Status:</span><span id="stWhats" class="badge wait">...</span><span id="numWhats" class="sub"></span></div>
+        <div id="qr"></div>
+        <p class="sub" style="margin-top:10px">No celular do bot: WhatsApp → Aparelhos conectados → Conectar aparelho → leia o QR.</p>
+        <p class="sub" style="margin-top:6px">Depois de conectado, qualquer pessoa que mandar <b>conta</b> para esse número recebe o menu.</p>
+        <button class="sec" style="margin-top:14px" onclick="desconectar()">Desconectar / trocar número</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const api = async (url, opt = {}) => {
+  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', ...opt });
+  if (r.status === 401 && !url.includes('login')) { mostrarLogin(); throw new Error('Faça login'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || 'Erro');
+  return j;
+};
+function toast(t){ const e=$('toast'); e.textContent=t; e.style.display='block'; clearTimeout(e._t); e._t=setTimeout(()=>e.style.display='none',2500); }
+function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// ---- login ----
+function mostrarLogin(){ $('login').style.display='flex'; $('app').style.display='none'; }
+function mostrarApp(){ $('login').style.display='none'; $('app').style.display='block'; abrirTela('buscar'); atualizarStatus(); }
+async function entrar(){
+  try { await api('/api/login',{method:'POST',body:JSON.stringify({senha:$('senha').value})}); mostrarApp(); }
+  catch(e){ $('erroLogin').textContent = e.message; }
+}
+$('senha').addEventListener('keydown', e => { if (e.key === 'Enter') entrar(); });
+async function sair(){ await api('/api/logout',{method:'POST'}).catch(()=>{}); mostrarLogin(); }
+
+// ---- menu lateral retrátil ----
+function alternarMenu(){
+  if (innerWidth <= 760) return fecharMobile();
+  $('lateral').classList.toggle('recolhido');
+  localStorage.setItem('menuRecolhido', $('lateral').classList.contains('recolhido') ? '1' : '');
+}
+function abrirMobile(){ $('lateral').classList.add('aberto'); $('fundo').classList.add('aberto'); }
+function fecharMobile(){ $('lateral').classList.remove('aberto'); $('fundo').classList.remove('aberto'); }
+try { if (localStorage.getItem('menuRecolhido')) $('lateral').classList.add('recolhido'); } catch {}
+
+document.querySelectorAll('.aba[data-tela]').forEach(a => a.onclick = () => abrirTela(a.dataset.tela));
+function abrirTela(t){
+  document.querySelectorAll('.aba[data-tela]').forEach(a => a.classList.toggle('ativa', a.dataset.tela === t));
+  document.querySelectorAll('.sec-tela').forEach(s => s.classList.toggle('ativa', s.id === 'tela-' + t));
+  fecharMobile();
+  if (t === 'contas') carregarContas();
+  if (t === 'historico') carregarHist();
+  if (t === 'whats') atualizarStatus();
+}
+
+// ---- resultado ----
+function htmlResultado(r){
+  if (!r.ok) return `<div class="card res"><span class="badge no">Não encontrada</span><p style="margin-top:10px">${esc(r.erro)}</p>${r.print?`<img src="data:image/png;base64,${r.print}">`:''}</div>`;
+  let h = `<div class="card res"><span class="badge ok">Conta encontrada</span>`;
+  if (r.enviado) h += ` <span class="badge ok">Enviada no WhatsApp</span>`;
+  h += `<div class="grid2" style="margin-top:12px"><div><span class="sub">Valor</span><h3>${r.valor ? 'R$ ' + esc(r.valor) : '—'}</h3></div><div><span class="sub">Vencimento</span><h3>${esc(r.vencimento || '—')}</h3></div></div>`;
+  if (r.codigoBarras) h += `<label>Código de barras</label><div class="copiar">${esc(r.codigoBarras)}</div><button class="sec" onclick="copiar('${r.codigoBarras}')">Copiar código</button>`;
+  if (r.pix) h += `<label>Pix copia e cola</label><div class="copiar">${esc(r.pix)}</div><button class="sec" onclick="copiar(this.previousElementSibling.textContent)">Copiar Pix</button>`;
+  if (r.pdf) h += `<div style="margin-top:14px"><a download="conta-edp.pdf" href="data:application/pdf;base64,${r.pdf}"><button>Baixar PDF</button></a></div>`;
+  if (r.print) h += `<details style="margin-top:14px"><summary class="sub">Ver print do site</summary><img src="data:image/png;base64,${r.print}"></details>`;
+  return h + `</div>`;
+}
+function copiar(t){ navigator.clipboard.writeText(t).then(()=>toast('Copiado!')); }
+
+async function buscar(){
+  const b = $('btnBuscar'); b.disabled = true; b.textContent = 'Buscando no site da EDP... (até 1 min)';
+  $('resultado').innerHTML = '';
+  try {
+    const r = await api('/api/buscar', { method:'POST', body: JSON.stringify({
+      estado:$('estado').value, documento:$('documento').value, instalacao:$('instalacao').value,
+      enviarPara:$('enviarPara').value, salvar:$('salvar').checked, apelido:$('apelido').value
+    })});
+    $('resultado').innerHTML = htmlResultado(r);
+  } catch(e){ $('resultado').innerHTML = `<div class="card"><span class="badge no">Erro</span> ${esc(e.message)}</div>`; }
+  b.disabled = false; b.textContent = 'Buscar conta';
+}
+
+// ---- contas salvas ----
+async function carregarContas(){
+  const l = await api('/api/contas').catch(() => []);
+  if (!l.length) return $('listaContas').innerHTML = 'Nenhuma conta salva ainda. Marque "Salvar como" ao buscar.';
+  $('listaContas').innerHTML = `<table><tr><th>Nome</th><th>Instalação</th><th>UF</th><th>Origem</th><th></th></tr>` +
+    l.map(c => `<tr><td><b>${esc(c.apelido)}</b><br><span class="sub">${esc(c.documento)}</span></td><td>${esc(c.instalacao)}</td><td>${c.estado}</td><td class="sub">${esc(c.origem)}</td>
+    <td class="linha"><button onclick="buscarSalva('${c.id}',this)">Buscar</button><button class="del" onclick="apagar('${c.id}')">✕</button></td></tr>`).join('') + `</table>`;
+}
+async function buscarSalva(id, b){
+  const para = prompt('Enviar no WhatsApp para (DDD + número)? Deixe vazio para só ver aqui.', '') ;
+  if (para === null) return;
+  b.disabled = true; b.textContent = '...';
+  try { const r = await api(`/api/contas/${id}/buscar`, { method:'POST', body: JSON.stringify({ enviarPara: para }) }); $('resultadoConta').innerHTML = htmlResultado(r); }
+  catch(e){ toast(e.message); }
+  b.disabled = false; b.textContent = 'Buscar';
+}
+async function apagar(id){ if (!confirm('Apagar essa conta salva?')) return; await api('/api/contas/' + id, { method:'DELETE' }); carregarContas(); }
+
+// ---- histórico ----
+async function carregarHist(){
+  const l = await api('/api/historico').catch(() => []);
+  if (!l.length) return $('listaHist').innerHTML = 'Nenhuma busca ainda.';
+  $('listaHist').innerHTML = `<table><tr><th>Data</th><th>Instalação</th><th>Origem</th><th>Valor</th><th>Venc.</th><th>Status</th></tr>` +
+    l.map(h => `<tr><td>${new Date(h.data).toLocaleString('pt-BR')}</td><td>${esc(h.instalacao)}</td><td>${esc(h.origem)}</td><td>${h.valor ? 'R$ ' + esc(h.valor) : '—'}</td><td>${esc(h.vencimento || '—')}</td>
+    <td>${h.ok ? '<span class="badge ok">OK</span>' : `<span class="badge no" title="${esc(h.erro)}">Falhou</span>`}</td></tr>`).join('') + `</table>`;
+}
+
+// ---- WhatsApp ----
+let timerStatus;
+async function atualizarStatus(){
+  clearTimeout(timerStatus);
+  try {
+    const s = await api('/api/status');
+    const st = $('stWhats');
+    st.textContent = { conectado:'Conectado', aguardando_qr:'Aguardando leitura do QR', desconectado:'Desconectado' }[s.whats] || s.whats;
+    st.className = 'badge ' + (s.whats === 'conectado' ? 'ok' : s.whats === 'aguardando_qr' ? 'wait' : 'no');
+    $('numWhats').textContent = s.numero ? '+' + s.numero : '';
+    $('qr').innerHTML = s.qr ? `<img src="${s.qr}">` : '';
+  } catch {}
+  timerStatus = setTimeout(atualizarStatus, 5000);
+}
+async function desconectar(){ if (!confirm('Desconectar o WhatsApp do bot?')) return; await api('/api/whats/desconectar', { method:'POST' }); toast('Desconectado. Um novo QR vai aparecer.'); }
+
+// abre direto se já estiver logado
+api('/api/status').then(mostrarApp).catch(mostrarLogin);
+</script>
+</body>
+</html>
