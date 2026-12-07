@@ -74,6 +74,7 @@
     <div class="topo"><button id="btnMenu" onclick="alternarMenu()">☰</button><span class="logo">⚡ Bot EDP</span></div>
     <div class="aba ativa" data-tela="buscar"><span class="ic">🔎</span><span class="rot">Buscar conta</span></div>
     <div class="aba" data-tela="contas"><span class="ic">📁</span><span class="rot">Contas salvas</span></div>
+    <div class="aba" data-tela="contatos"><span class="ic">👥</span><span class="rot">Contatos</span></div>
     <div class="aba" data-tela="historico"><span class="ic">🕘</span><span class="rot">Histórico</span></div>
     <div class="aba" data-tela="whats"><span class="ic">💬</span><span class="rot">WhatsApp</span></div>
     <div style="flex:1"></div>
@@ -109,6 +110,20 @@
       <div id="resultadoConta"></div>
     </section>
 
+    <!-- CONTATOS -->
+    <section class="sec-tela" id="tela-contatos">
+      <h2>Contatos atendidos</h2>
+      <div class="card">
+        <p class="sub">O bot só responde aos números desta lista. Quem não estiver aqui é ignorado.</p>
+        <div class="grid2" style="margin-top:6px">
+          <div><label>Nome</label><input id="ctNome" placeholder="Ex: Maria"></div>
+          <div><label>WhatsApp</label><input id="ctNumero" inputmode="numeric" placeholder="DDD + número"></div>
+        </div>
+        <button style="margin-top:14px;width:100%" onclick="addContato()">Adicionar contato</button>
+      </div>
+      <div class="card"><div id="listaContatos" class="sub">Carregando...</div></div>
+    </section>
+
     <!-- HISTÓRICO -->
     <section class="sec-tela" id="tela-historico">
       <h2>Histórico</h2>
@@ -122,7 +137,7 @@
         <div class="linha"><span>Status:</span><span id="stWhats" class="badge wait">...</span><span id="numWhats" class="sub"></span></div>
         <div id="qr"></div>
         <p class="sub" style="margin-top:10px">No celular do bot: WhatsApp → Aparelhos conectados → Conectar aparelho → leia o QR.</p>
-        <p class="sub" style="margin-top:6px">Depois de conectado, qualquer pessoa que mandar <b>conta</b> para esse número recebe o menu.</p>
+        <p class="sub" style="margin-top:6px">Depois de conectado, o bot só responde aos números da aba <b>Contatos</b>.</p>
         <button class="sec" style="margin-top:14px" onclick="desconectar()">Desconectar / trocar número</button>
       </div>
     </section>
@@ -170,6 +185,7 @@ function abrirTela(t){
   fecharMobile();
   if (t === 'contas') carregarContas();
   if (t === 'historico') carregarHist();
+  if (t === 'contatos') carregarContatos();
   if (t === 'whats') atualizarStatus();
 }
 
@@ -217,6 +233,22 @@ async function buscarSalva(id, b){
   b.disabled = false; b.textContent = 'Buscar';
 }
 async function apagar(id){ if (!confirm('Apagar essa conta salva?')) return; await api('/api/contas/' + id, { method:'DELETE' }); carregarContas(); }
+
+// ---- contatos ----
+function fmtNum(n){ const d=String(n).replace(/^55/,''); return d.length>=10 ? `(${d.slice(0,2)}) ${d.slice(2,-4)}-${d.slice(-4)}` : n; }
+async function carregarContatos(){
+  const l = await api('/api/contatos').catch(() => []);
+  if (!l.length) return $('listaContatos').innerHTML = '⚠️ Nenhum contato. O bot não vai responder ninguém até você adicionar.';
+  $('listaContatos').innerHTML = `<table><tr><th>Nome</th><th>WhatsApp</th><th></th></tr>` +
+    l.map(c => `<tr><td><b>${esc(c.nome || '—')}</b></td><td>${fmtNum(c.numero)}</td><td><button class="del" onclick="delContato('${c.id}')">✕</button></td></tr>`).join('') + `</table>`;
+}
+async function addContato(){
+  try {
+    await api('/api/contatos', { method:'POST', body: JSON.stringify({ nome:$('ctNome').value, numero:$('ctNumero').value }) });
+    $('ctNome').value = ''; $('ctNumero').value = ''; toast('Contato adicionado'); carregarContatos();
+  } catch(e){ toast(e.message); }
+}
+async function delContato(id){ if (!confirm('Remover esse contato?')) return; await api('/api/contatos/' + id, { method:'DELETE' }); carregarContatos(); }
 
 // ---- histórico ----
 async function carregarHist(){

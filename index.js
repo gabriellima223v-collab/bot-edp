@@ -19,7 +19,20 @@ fs.mkdirSync(PASTA_DADOS, { recursive: true });
 // ================= BANCO (arquivo JSON) =================
 function lerDB() {
   try { return JSON.parse(fs.readFileSync(ARQ_DB, 'utf8')); }
-  catch { return { contas: [], historico: [] }; }
+  catch { return { contas: [], historico: [], contatos: [] }; }
+}
+function lerDBCompleto() { const db = lerDB(); db.contatos ||= []; db.contas ||= []; db.historico ||= []; return db; }
+
+// Compara números BR ignorando 55 e o 9º dígito (DDD + 8 últimos)
+function chaveNumero(n) {
+  let d = String(n || '').replace(/\D/g, '');
+  if (d.startsWith('55') && d.length >= 12) d = d.slice(2);
+  return d.length >= 10 ? d.slice(0, 2) + d.slice(-8) : d;
+}
+function contatoAutorizado(numero) {
+  const k = chaveNumero(numero);
+  const lista = [...lerDBCompleto().contatos.map(c => c.numero), ...PERMITIDOS];
+  return lista.find(n => chaveNumero(n) === k) ? lerDBCompleto().contatos.find(c => chaveNumero(c.numero) === k) || { nome: '' } : null;
 }
 function salvarDB(db) { fs.writeFileSync(ARQ_DB, JSON.stringify(db, null, 2)); }
 function novoId() { return crypto.randomBytes(5).toString('hex'); }
@@ -109,16 +122,18 @@ async function tratarMensagem(m) {
   const texto = textoDa(m);
   if (!texto) return;
 
-  const numero = (m.key.senderPn || m.key.participantPn || jid).split('@')[0].replace(/\D/g, '');
-  if (PERMITIDOS.length && !PERMITIDOS.some(p => numero.endsWith(p) || p.endsWith(numero))) return;
+  // Descobre o telefone real (no WhatsApp novo o chat pode vir como @lid)
+  const origem = [m.key.remoteJidAlt, m.key.senderPn, m.key.participantPn, jid].find(x => x && x.includes('@s.whatsapp.net')) || '';
+  const numero = origem.split('@')[0].replace(/\D/g, '');
+  const contato = numero ? contatoAutorizado(numero) : null;
+  if (!contato) { console.log('[Bot] ignorado:', numero || jid); return; }
 
   let c = conversas.get(jid);
-  // Só responde quem mandou uma palavra-chave ou já está numa conversa
+  // Contato autorizado: qualquer mensagem abre o menu
   if (!c) {
-    if (!GATILHOS.test(texto)) return;
     c = { etapa: 'menu', dados: {} };
     conversas.set(jid, c);
-    return txt(jid, MENU);
+    return txt(jid, (contato.nome ? `Olá, ${contato.nome.split(' ')[0]}! 👋\n\n` : '') + MENU);
   }
 
   if (/^(0|sair|cancelar)$/i.test(texto)) { conversas.delete(jid); return txt(jid, 'Ok, encerrei. Mande *conta* quando precisar. 👋'); }
@@ -306,6 +321,26 @@ app.post('/api/contas/:id/buscar', exigirLogin, async (req, res) => {
 app.delete('/api/contas/:id', exigirLogin, (req, res) => {
   const db = lerDB();
   db.contas = db.contas.filter(c => c.id !== req.params.id);
+  salvarDB(db);
+  res.json({ ok: true });
+});
+
+// ---- contatos autorizados ----
+app.get('/api/contatos', exigirLogin, (req, res) => res.json(lerDBCompleto().contatos));
+app.post('/api/contatos', exigirLogin, (req, res) => {
+  const nome = String(req.body?.nome || '').trim().slice(0, 40);
+  let numero = String(req.body?.numero || '').replace(/\D/g, '');
+  if (numero.length === 10 || numero.length === 11) numero = '55' + numero;
+  if (numero.length < 12) return res.status(400).json({ erro: 'Número inválido. Use DDD + número.' });
+  const db = lerDBCompleto();
+  if (db.contatos.some(c => chaveNumero(c.numero) === chaveNumero(numero))) return res.status(400).json({ erro: 'Esse número já está na lista.' });
+  db.contatos.push({ id: novoId(), nome, numero, criadoEm: new Date().toISOString() });
+  salvarDB(db);
+  res.json({ ok: true });
+});
+app.delete('/api/contatos/:id', exigirLogin, (req, res) => {
+  const db = lerDBCompleto();
+  db.contatos = db.contatos.filter(c => c.id !== req.params.id);
   salvarDB(db);
   res.json({ ok: true });
 });
