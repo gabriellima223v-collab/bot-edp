@@ -77,11 +77,53 @@ async function executar({ estado, documento, instalacao }) {
     }
   } catch (e) {
     r.erro = e.message;
+    console.log('[EDP] erro na busca:', e.message, '| url:', page.url());
+    try { console.log('[EDP] texto da página:', (await page.locator('body').innerText()).slice(0, 1500).replace(/\n+/g, ' | ')); } catch {}
     try { r.print = await page.screenshot({ fullPage: true, type: 'png' }); } catch {}
   } finally {
     await browser.close().catch(() => {});
   }
   return r;
+}
+
+// ---------- diagnóstico: mostra no log tudo que o site pede ----------
+export async function diagnosticar() {
+  const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });
+  const context = await browser.newContext({ locale: 'pt-BR', viewport: { width: 1280, height: 900 },
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' });
+  const page = await context.newPage();
+  const log = (...a) => console.log('[DIAG]', ...a);
+  try {
+    const resp = await page.goto(URL_EDP, { waitUntil: 'networkidle', timeout: 60000 });
+    log('status', resp?.status(), 'url', page.url(), 'titulo', await page.title());
+    await page.waitForTimeout(3000);
+    const info = await page.evaluate(() => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      const lbl = e => (e.labels?.[0]?.innerText || e.getAttribute('aria-label') || e.closest('label')?.innerText || '').trim().slice(0, 60);
+      return {
+        inputs: [...document.querySelectorAll('input,textarea')].map(e => ({ tag: e.tagName, type: e.type, name: e.name, id: e.id, ph: e.placeholder, label: lbl(e), fc: e.getAttribute('formcontrolname'), mask: e.getAttribute('mask') || e.getAttribute('data-mask'), vis: vis(e) })),
+        selects: [...document.querySelectorAll('select')].map(e => ({ name: e.name, id: e.id, label: lbl(e), fc: e.getAttribute('formcontrolname'), opts: [...e.options].map(o => o.value + '=' + o.text), vis: vis(e) })),
+        custom: [...document.querySelectorAll('[role=combobox],[role=listbox],mat-select,ng-select,.p-dropdown,.select,[class*=select]')].slice(0, 15).map(e => ({ tag: e.tagName, cls: e.className?.toString().slice(0, 80), txt: e.innerText?.slice(0, 60), vis: vis(e) })),
+        radios: [...document.querySelectorAll('input[type=radio],input[type=checkbox]')].map(e => ({ name: e.name, value: e.value, label: lbl(e) })),
+        botoes: [...document.querySelectorAll('button,a.btn,[role=button],input[type=submit]')].filter(vis).map(e => (e.innerText || e.value || '').trim().slice(0, 40)).filter(Boolean),
+        iframes: [...document.querySelectorAll('iframe')].map(e => e.src.slice(0, 120)),
+        texto: document.body.innerText.slice(0, 1500)
+      };
+    });
+    log('INPUTS', JSON.stringify(info.inputs));
+    log('SELECTS', JSON.stringify(info.selects));
+    log('CUSTOM', JSON.stringify(info.custom));
+    log('RADIOS', JSON.stringify(info.radios));
+    log('BOTOES', JSON.stringify(info.botoes));
+    log('IFRAMES', JSON.stringify(info.iframes));
+    log('TEXTO', info.texto.replace(/\n+/g, ' | '));
+    const form = await page.locator('form').first().innerHTML().catch(() => 'sem <form>');
+    for (let i = 0; i < Math.min(form.length, 12000); i += 3000) log('FORM_HTML', i, form.slice(i, i + 3000));
+  } catch (e) {
+    log('ERRO', e.message);
+  } finally {
+    await browser.close().catch(() => {});
+  }
 }
 
 // ---------- auxiliares ----------

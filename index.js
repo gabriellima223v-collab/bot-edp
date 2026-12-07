@@ -6,7 +6,7 @@ import path from 'path';
 import QRCode from 'qrcode';
 import pino from 'pino';
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from 'baileys';
-import { buscarContaEDP } from './edp.js';
+import { buscarContaEDP, diagnosticar } from './edp.js';
 
 const PORT = process.env.PORT || 3000;
 const SENHA = process.env.PAINEL_SENHA || 'troque-essa-senha';
@@ -351,3 +351,4 @@ app.use(express.static(path.join(process.cwd(), 'public')));
 
 app.listen(PORT, () => console.log(`[Painel] rodando na porta ${PORT}`));
 iniciarWhats().catch(e => console.error('[WhatsApp] falha ao iniciar', e));
+if (process.env.DIAG !== '0') setTimeout(() => diagnosticar().catch(e => console.log('[DIAG] falhou', e.message)), 15000);
